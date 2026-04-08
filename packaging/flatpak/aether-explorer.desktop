@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=AetherExplorer
+Exec=aether-explorer
+Icon=aether-explorer
+Categories=Utility;FileManager;
