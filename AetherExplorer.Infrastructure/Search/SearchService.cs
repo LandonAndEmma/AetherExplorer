@@ -39,9 +39,9 @@ public sealed class SearchService : ISearchService
 
         var options = new EnumerationOptions
         {
-            IgnoreInaccessible   = true,
+            IgnoreInaccessible = true,
             RecurseSubdirectories = true,
-            AttributesToSkip      = query.IncludeHidden
+            AttributesToSkip = query.IncludeHidden
                 ? FileAttributes.System
                 : FileAttributes.Hidden | FileAttributes.System
         };
@@ -75,17 +75,17 @@ public sealed class SearchService : ISearchService
                     {
                         if (query.MinSizeBytes.HasValue && fi.Length < query.MinSizeBytes) continue;
                         if (query.MaxSizeBytes.HasValue && fi.Length > query.MaxSizeBytes) continue;
-                        if (query.ModifiedAfter.HasValue  && fi.LastWriteTime < query.ModifiedAfter) continue;
+                        if (query.ModifiedAfter.HasValue && fi.LastWriteTime < query.ModifiedAfter) continue;
                         if (query.ModifiedBefore.HasValue && fi.LastWriteTime > query.ModifiedBefore) continue;
                     }
 
                     var item = new FileItem
                     {
-                        Name         = name,
-                        FullPath     = path,
-                        IsDirectory  = isDir,
-                        Extension    = isDir ? "" : Path.GetExtension(path).ToLowerInvariant(),
-                        Size         = fi?.Length ?? 0,
+                        Name = name,
+                        FullPath = path,
+                        IsDirectory = isDir,
+                        Extension = isDir ? "" : Path.GetExtension(path).ToLowerInvariant(),
+                        Size = fi?.Length ?? 0,
                         DateModified = isDir ? Directory.GetLastWriteTime(path) : fi!.LastWriteTime,
                     };
 

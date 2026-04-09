@@ -37,7 +37,7 @@ public sealed class PluginService : IPluginService
         {
             ct.ThrowIfCancellationRequested();
             var pluginName = Path.GetFileName(dir);
-            var dllPath    = Path.Combine(dir, $"{pluginName}.dll");
+            var dllPath = Path.Combine(dir, $"{pluginName}.dll");
 
             if (!File.Exists(dllPath))
             {

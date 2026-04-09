@@ -111,7 +111,7 @@ public sealed class ThumbnailService : IThumbnailService, IDisposable
 
         // Return as raw PNG bytes — the UI layer converts to Avalonia Bitmap
         using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
-        using var data  = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90);
+        using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90);
         return data.ToArray();
     }
 

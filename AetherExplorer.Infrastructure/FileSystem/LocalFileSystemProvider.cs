@@ -37,9 +37,9 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
         // Enumerate on a background thread, yield items as they arrive
         var options = new EnumerationOptions
         {
-            IgnoreInaccessible     = true,
+            IgnoreInaccessible = true,
             ReturnSpecialDirectories = false,
-            AttributesToSkip       = showHidden
+            AttributesToSkip = showHidden
                 ? FileAttributes.System
                 : FileAttributes.Hidden | FileAttributes.System
         };
@@ -55,27 +55,45 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
     private static FileItem BuildFileItem(string path)
     {
         var isDir = Directory.Exists(path);
-        var info  = isDir
+        var info = isDir
             ? (FileSystemInfo)new DirectoryInfo(path)
             : new FileInfo(path);
 
-        return new FileItem
+        var fileItem = new FileItem
         {
-            Name         = info.Name,
-            FullPath     = info.FullName,
-            Extension    = isDir ? string.Empty : Path.GetExtension(path).ToLowerInvariant(),
-            IsDirectory  = isDir,
-            IsHidden     = info.Attributes.HasFlag(FileAttributes.Hidden),
-            IsSymLink    = info.Attributes.HasFlag(FileAttributes.ReparsePoint),
-            Size         = isDir ? 0 : ((FileInfo)info).Length,
-            DateCreated  = info.CreationTime,
+            Name = info.Name,
+            FullPath = info.FullName,
+            Extension = isDir ? string.Empty : Path.GetExtension(path).ToLowerInvariant(),
+            IsDirectory = isDir,
+            IsHidden = info.Attributes.HasFlag(FileAttributes.Hidden),
+            IsSymLink = info.Attributes.HasFlag(FileAttributes.ReparsePoint),
+            Size = isDir ? 0 : ((FileInfo)info).Length,
+            DateCreated = info.CreationTime,
             DateModified = info.LastWriteTime,
             DateAccessed = info.LastAccessTime,
-            Permissions  = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+            Permissions = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
                 ? GetUnixPermissions(path)
                 : string.Empty,
-            IconKey      = ResolveIconKey(path, isDir),
+            IconKey = ResolveIconKey(path, isDir),
         };
+
+        // Calculate directory content count for directories
+        if (isDir)
+        {
+            try
+            {
+                var dirInfo = (DirectoryInfo)info;
+                var subdirs = dirInfo.GetDirectories().Length;
+                var files = dirInfo.GetFiles().Length;
+                fileItem.Size = ((long)(uint)subdirs << 32) | (uint)files; // Store counts in Size field: high 32 bits = folders, low 32 bits = files
+            }
+            catch
+            {
+                // If we can't access the directory, keep Size as 0
+            }
+        }
+
+        return fileItem;
     }
 
     // ── Get Single Item ────────────────────────────────────────────────────────
@@ -124,12 +142,12 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
 
     public async Task RenameAsync(string path, string newName, CancellationToken ct = default)
     {
-        var parent  = Path.GetDirectoryName(path)!;
-        var target  = Path.Combine(parent, newName);
+        var parent = Path.GetDirectoryName(path)!;
+        var target = Path.Combine(parent, newName);
         await Task.Run(() =>
         {
             if (Directory.Exists(path)) Directory.Move(path, target);
-            else                        File.Move(path, target);
+            else File.Move(path, target);
         }, ct);
     }
 
@@ -143,9 +161,9 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
         options ??= new FileOperationOptions();
         var op = new FileOperation
         {
-            Type            = OperationType.Copy,
+            Type = OperationType.Copy,
             DestinationPath = destination,
-            Status          = OperationStatus.Running
+            Status = OperationStatus.Running
         };
         var sourceList = sources.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().ToList();
         op.TotalFiles = sourceList.Count;
@@ -195,7 +213,49 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
 
     // ── Drives ────────────────────────────────────────────────────────────────
     public Task<DriveInfo[]> GetDrivesAsync(CancellationToken ct = default) =>
-        Task.Run(() => DriveInfo.GetDrives().Where(d => d.IsReady).ToArray(), ct);
+        Task.Run(() => DriveInfo.GetDrives()
+            .Where(d => d.IsReady && IsPhysicalDrive(d) && ShouldShowDrive(d))
+            .ToArray(), ct);
+
+    private static bool IsPhysicalDrive(DriveInfo drive)
+    {
+        return drive.DriveType switch
+        {
+            DriveType.Fixed => true,      // Internal hard drives/SSDs
+            DriveType.Removable => true,  // USB drives, external drives
+            _ => false                    // Network, CD-ROM, etc.
+        };
+    }
+
+    private static bool ShouldShowDrive(DriveInfo drive)
+    {
+        var isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+
+        if (isWindows)
+        {
+            // On Windows, show all physical drives
+            return true;
+        }
+        else
+        {
+            // On Linux/Unix, show the root drive ("/") and removable media
+            var fullPath = drive.RootDirectory.FullName;
+
+            // Handle root directory specially - don't trim it
+            var rootPath = fullPath == "/" ? "/" : fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            // Show root drive
+            if (rootPath == "/")
+                return true;
+
+            // Show removable media (USB drives, SD cards, etc.) that are mounted in /media or /mnt
+            if (drive.DriveType == DriveType.Removable &&
+                (rootPath.StartsWith("/media/") || rootPath.StartsWith("/mnt/")))
+                return true;
+
+            return false;
+        }
+    }
 
     // ── File Watcher ──────────────────────────────────────────────────────────
     public IObservable<FileSystemChange> WatchDirectory(string path)
@@ -206,18 +266,18 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
         var subject = new Subject<FileSystemChange>();
         var watcher = new FileSystemWatcher(path)
         {
-            NotifyFilter           = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite,
-            IncludeSubdirectories  = false,
-            EnableRaisingEvents    = true
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite,
+            IncludeSubdirectories = false,
+            EnableRaisingEvents = true
         };
         watcher.Created += (_, e) => subject.OnNext(new(FileSystemChangeKind.Created, e.FullPath));
         watcher.Deleted += (_, e) => subject.OnNext(new(FileSystemChangeKind.Deleted, e.FullPath));
         watcher.Renamed += (_, e) => subject.OnNext(new(FileSystemChangeKind.Renamed, e.FullPath, e.OldFullPath));
         watcher.Changed += (_, e) => subject.OnNext(new(FileSystemChangeKind.Modified, e.FullPath));
-        watcher.Error   += (_, e) => subject.OnError(e.GetException());
+        watcher.Error += (_, e) => subject.OnError(e.GetException());
 
-        _watchers[path]  = watcher;
-        _subjects[path]  = subject;
+        _watchers[path] = watcher;
+        _subjects[path] = subject;
         return subject.Where(c => ShouldEmit(c.Path));
     }
 
@@ -257,7 +317,7 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
         // Launch pkexec or sudo for privilege escalation on Linux
         var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
         {
-            FileName  = "pkexec",
+            FileName = "pkexec",
             Arguments = $"chmod o+rw \"{path}\"",
             UseShellExecute = false
         });
@@ -271,22 +331,22 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
         string archivePath,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        using var fs     = File.OpenRead(archivePath);
-        using var input  = new ICSharpCode.SharpZipLib.Zip.ZipInputStream(fs);
+        using var fs = File.OpenRead(archivePath);
+        using var input = new ICSharpCode.SharpZipLib.Zip.ZipInputStream(fs);
         ICSharpCode.SharpZipLib.Zip.ZipEntry? entry;
         while ((entry = input.GetNextEntry()) is not null)
         {
             ct.ThrowIfCancellationRequested();
             yield return new FileItem
             {
-                Name         = Path.GetFileName(entry.Name.TrimEnd('/')),
-                FullPath     = $"{archivePath}:/{entry.Name}",
-                IsDirectory  = entry.IsDirectory,
-                Extension    = Path.GetExtension(entry.Name).ToLowerInvariant(),
-                Size         = entry.Size,
+                Name = Path.GetFileName(entry.Name.TrimEnd('/')),
+                FullPath = $"{archivePath}:/{entry.Name}",
+                IsDirectory = entry.IsDirectory,
+                Extension = Path.GetExtension(entry.Name).ToLowerInvariant(),
+                Size = entry.Size,
                 DateModified = entry.DateTime,
                 IsVirtualEntry = true,
-                IconKey      = ResolveIconKey(entry.Name, entry.IsDirectory)
+                IconKey = ResolveIconKey(entry.Name, entry.IsDirectory)
             };
         }
         await Task.CompletedTask;
@@ -295,16 +355,21 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
     public async Task ExtractArchiveAsync(string archivePath, string destination,
         FileOperationOptions? options = null, IProgress<FileOperation>? progress = null, CancellationToken ct = default)
     {
-        var op = new FileOperation { Type = OperationType.Extract, SourcePath = archivePath,
-            DestinationPath = destination, Status = OperationStatus.Running };
+        var op = new FileOperation
+        {
+            Type = OperationType.Extract,
+            SourcePath = archivePath,
+            DestinationPath = destination,
+            Status = OperationStatus.Running
+        };
         progress?.Report(op);
 
         await Task.Run(() =>
         {
             var fastZip = new ICSharpCode.SharpZipLib.Zip.FastZip();
             fastZip.ExtractZip(archivePath, destination, string.Empty);
-            op.Status           = OperationStatus.Completed;
-            op.ProgressPercent  = 100;
+            op.Status = OperationStatus.Completed;
+            op.ProgressPercent = 100;
             progress?.Report(op);
         }, ct);
     }
@@ -318,7 +383,7 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
         var sourceInfo = new FileInfo(source);
         op.TotalBytes += sourceInfo.Length;
 
-        await using var srcStream  = new FileStream(source, FileMode.Open, FileAccess.Read,
+        await using var srcStream = new FileStream(source, FileMode.Open, FileAccess.Read,
             FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
         await using var destStream = new FileStream(destination, FileMode.Create, FileAccess.Write,
             FileShare.None, BufferSize, FileOptions.Asynchronous | FileOptions.WriteThrough);
@@ -332,7 +397,7 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
         {
             await destStream.WriteAsync(buffer.AsMemory(0, read), ct);
             op.BytesTransferred += read;
-            op.ProgressPercent   = op.TotalBytes > 0
+            op.ProgressPercent = op.TotalBytes > 0
                 ? (double)op.BytesTransferred / op.TotalBytes * 100 : 0;
 
             if (sw.ElapsedMilliseconds >= 500)
@@ -382,15 +447,15 @@ public sealed class LocalFileSystemProvider : IFileSystemProvider, IDisposable
             ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp" or ".svg" => "image-file",
             ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" => "video-file",
             ".mp3" or ".flac" or ".ogg" or ".wav" or ".aac" => "audio-file",
-            ".pdf"  => "pdf-file",
+            ".pdf" => "pdf-file",
             ".zip" or ".tar" or ".gz" or ".bz2" or ".xz" or ".7z" or ".rar" => "archive-file",
-            ".cs"   => "csharp-file",
-            ".py"   => "python-file",
+            ".cs" => "csharp-file",
+            ".py" => "python-file",
             ".js" or ".ts" => "script-file",
-            ".sh"   => "shell-file",
+            ".sh" => "shell-file",
             ".txt" or ".md" or ".log" => "text-file",
-            ".exe" or ".deb" or ".rpm" or ".AppImage" => "executable-file",
-            _       => "generic-file"
+            ".exe" or ".deb" or ".rpm" or ".appimage" => "executable-file",
+            _ => "generic-file"
         };
     }
 

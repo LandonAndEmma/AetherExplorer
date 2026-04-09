@@ -59,7 +59,7 @@ public sealed class ClipboardService : IClipboardService
     public void SetFiles(IEnumerable<string> paths, ClipboardAction action)
     {
         PendingAction = action;
-        PendingPaths  = paths.ToList();
+        PendingPaths = paths.ToList();
     }
 
     public async Task<bool> PasteAsync(string destination, IFileSystemProvider fs, CancellationToken ct = default)
@@ -170,7 +170,7 @@ public sealed class RecentFilesService : IRecentFilesService
         _recentPaths.Select(p => new FileItem
         {
             FullPath = p,
-            Name     = Path.GetFileName(p),
+            Name = Path.GetFileName(p),
             IsDirectory = Directory.Exists(p),
         }).ToList();
 

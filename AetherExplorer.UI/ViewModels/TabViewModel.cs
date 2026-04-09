@@ -6,6 +6,9 @@ using AetherExplorer.Core.Models;
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using AetherExplorer.UI.Views;
 
 namespace AetherExplorer.UI.ViewModels;
 
@@ -31,8 +34,6 @@ public sealed partial class TabViewModel : ObservableObject
     [ObservableProperty] private string _header = "Home";
     [ObservableProperty] private string _terminalWorkingDirectory = string.Empty;
     [ObservableProperty] private string _filterQuery = string.Empty;
-    [ObservableProperty] private string _bulkRenamePattern = string.Empty;
-    [ObservableProperty] private string _bulkRenameReplacement = string.Empty;
     [ObservableProperty] private int _itemCount;
     [ObservableProperty] private string _selectionSummary = "0 items selected";
 
@@ -201,19 +202,37 @@ public sealed partial class TabViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public async Task BulkRenameAsync()
+    public void ShowRenameDialog()
     {
-        if (string.IsNullOrWhiteSpace(BulkRenamePattern))
-            return;
+        if (SelectedItem is null) return;
 
-        var targets = SelectedItem is not null ? [SelectedItem] : Items.Take(25).ToList();
-        foreach (var item in targets)
+        // Find the main window
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var newName = Regex.Replace(item.Name, BulkRenamePattern, BulkRenameReplacement ?? string.Empty);
-            if (!string.Equals(newName, item.Name, StringComparison.Ordinal))
-                await _fs.RenameAsync(item.FullPath, newName);
+            var mainWindow = desktop.MainWindow;
+            if (mainWindow != null)
+            {
+                // Create the dialog
+                var dialog = new RenameDialog();
+                var selectedItem = SelectedItem!;
+                var originalName = selectedItem.Name;
+                var viewModel = new RenameDialogViewModel(_fs, selectedItem,
+                    onSuccess: async () =>
+                    {
+                        await RefreshAsync();
+                        _parent.SetStatus($"Renamed '{originalName}' successfully");
+                    },
+                    onError: (error) =>
+                    {
+                        _parent.SetStatus(error);
+                    });
+
+                dialog.DataContext = viewModel;
+
+                // Show as modal dialog
+                dialog.ShowDialog(mainWindow);
+            }
         }
-        await RefreshAsync();
     }
 
     [RelayCommand]
@@ -258,7 +277,7 @@ public sealed partial class TabViewModel : ObservableObject
 
     partial void OnSelectedItemChanged(FileItem? value) => UpdateSelectionSummary();
 
-    private void UpdateSelectionSummary()
+    internal void UpdateSelectionSummary()
     {
         SelectionSummary = SelectedItem is null
             ? "0 items selected"

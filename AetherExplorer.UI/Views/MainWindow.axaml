@@ -2,14 +2,21 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:AetherExplorer.UI.ViewModels"
         xmlns:models="using:AetherExplorer.Core.Models"
+        xmlns:converters="using:AetherExplorer.UI.Converters"
         x:Class="AetherExplorer.UI.Views.MainWindow"
+        x:Name="RootWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="AetherExplorer"
         Width="1500"
         Height="950"
+        MinWidth="1050"
+        MinHeight="600"
         RequestedThemeVariant="Dark"
         FontFamily="Segoe UI"
         Background="#1F1F1F">
+  <Window.Resources>
+    <converters:NavigationItemToPathConverter x:Key="NavigationItemToPathConverter" />
+  </Window.Resources>
   <Window.Styles>
     <Style Selector="Border.surface">
       <Setter Property="CornerRadius" Value="8" />
@@ -39,6 +46,22 @@
       <Setter Property="Background" Value="#1E1E1E" />
       <Setter Property="BorderBrush" Value="#3C3C3C" />
     </Style>
+    <Style Selector="Button.breadcrumb">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="2,0" />
+      <Setter Property="Foreground" Value="#EAEAEA" />
+    </Style>
+    <Style Selector="TextBlock.breadcrumb-sep">
+      <Setter Property="Foreground" Value="#8D8D8D" />
+      <Setter Property="Margin" Value="2,0" />
+    </Style>
+    <Style Selector="ListBox.filelist > ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,1" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
   </Window.Styles>
 
   <Window.KeyBindings>
@@ -50,98 +73,197 @@
     <KeyBinding Gesture="Alt+Up" Command="{Binding SelectedTab.GoUpCommand}" />
   </Window.KeyBindings>
 
-  <DockPanel Margin="10">
-    <Border DockPanel.Dock="Top" Classes="surface" Padding="8">
-      <Grid RowDefinitions="Auto,Auto,Auto">
+  <Grid Margin="10" RowDefinitions="Auto,*,Auto,Auto">
+    <Border Grid.Row="0" Classes="surface" Padding="8">
+      <Grid RowDefinitions="Auto,Auto">
         <DockPanel>
           <Button DockPanel.Dock="Right" Classes="tabbtn" Content="+"
                   Command="{Binding OpenNewTabCommand}" />
           <TabControl Background="Transparent" BorderThickness="0"
+                      MinHeight="36"
                       ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
             <TabControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TabViewModel">
-                <Button Classes="tabbtn" Content="{Binding Header}" />
+                <TextBlock Text="{Binding Header}" Margin="12,6" />
               </DataTemplate>
             </TabControl.ItemTemplate>
+            <TabControl.ContentTemplate>
+              <DataTemplate>
+                <Border Height="0" />
+              </DataTemplate>
+            </TabControl.ContentTemplate>
           </TabControl>
         </DockPanel>
 
-        <Grid Grid.Row="1" Margin="0,8,0,0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,260,Auto">
-          <Button Classes="topcmd" Content="&#x2190;" Command="{Binding SelectedTab.GoBackCommand}" />
-          <Button Grid.Column="1" Classes="topcmd" Content="&#x2192;" Command="{Binding SelectedTab.GoForwardCommand}" />
-          <Button Grid.Column="2" Classes="topcmd" Content="&#x2191;" Command="{Binding SelectedTab.GoUpCommand}" />
-          <Button Grid.Column="3" Classes="topcmd" Content="&#x21BB;" Command="{Binding SelectedTab.RefreshCommand}" />
-          <Button Grid.Column="4" Classes="topcmd" Content="New" Command="{Binding NewFolderCommand}" />
-          <Button Grid.Column="5" Classes="topcmd" Content="Paste" Command="{Binding PasteCommand}" />
-          <Button Grid.Column="6" Classes="topcmd" Content="Rename" Command="{Binding SelectedTab.BulkRenameCommand}" />
-          <Button Grid.Column="7" Classes="topcmd" Content="View" Command="{Binding TogglePreviewPaneCommand}" />
-          <TextBox Grid.Column="9" Classes="chromebox" Watermark="Search this folder" Text="{Binding SearchQuery}" />
-          <Button Grid.Column="10" Classes="topcmd" Content="Search" Command="{Binding ExecuteSearchCommand}" />
-        </Grid>
-
-        <Border Grid.Row="2" Margin="0,8,0,0" Classes="surface" Padding="8,6">
+        <Border Grid.Row="1" Margin="0,8,0,0" Classes="surface" Padding="8,6">
           <ItemsControl ItemsSource="{Binding Breadcrumbs}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="8" />
+                <StackPanel Orientation="Horizontal" Spacing="4" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BreadcrumbItem">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Button Classes="breadcrumb"
+                          Content="{Binding Label}"
+                          Command="{Binding NavigateCommand}"
+                          CommandParameter="{Binding Path}" />
+                  <TextBlock Classes="breadcrumb-sep"
+                             Text="›"
+                             IsVisible="{Binding ShowSeparator}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
           </ItemsControl>
         </Border>
       </Grid>
     </Border>
 
-    <Grid Margin="0,8,0,0" ColumnDefinitions="250,*,300">
-      <Border Grid.Column="0" Classes="surface" Padding="8" IsVisible="{Binding IsNavigationPaneOpen}">
-        <StackPanel>
-          <TextBlock Text="Quick access" FontWeight="SemiBold" Margin="6,4" />
-          <ListBox ItemsSource="{Binding NavigationPane.QuickAccess}" SelectedItem="{Binding NavigationPane.SelectedBookmark}" Height="260" />
-          <TextBlock Text="This PC" FontWeight="SemiBold" Margin="6,12,6,4" />
-          <ListBox ItemsSource="{Binding NavigationPane.Drives}" SelectedItem="{Binding NavigationPane.SelectedDrive}" />
-          <Button Classes="topcmd" Margin="0,8,0,0"
-                  Content="Open Selected"
-                  Command="{Binding NavigationPane.NavigateToCommand}"
-                  CommandParameter="{Binding NavigationPane.SelectedItem}" />
+    <DockPanel Grid.Row="1" Margin="0,8,0,0" HorizontalAlignment="Stretch">
+      <Border DockPanel.Dock="Right"
+              Width="320"
+              Classes="surface"
+              Margin="8,0,0,0"
+              Padding="10"
+              IsVisible="{Binding IsPreviewPaneOpen}">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Details" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding SelectedTab.SelectedItem.Name, FallbackValue=No item selected}" FontWeight="Bold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SelectedTab.SelectedItem.FullPath, FallbackValue=Select an item to see details}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SelectedTab.SelectedItem.TypeDisplay}" />
+          <TextBlock Text="{Binding SelectedTab.SelectedItem.SizeDisplay}" />
+          <TextBlock Text="{Binding SelectedTab.SelectedItem.DateModifiedDisplay}" />
         </StackPanel>
       </Border>
 
-      <Border Grid.Column="1" Classes="surface" Margin="8,0,0,0" Padding="8">
-        <Grid RowDefinitions="Auto,*">
-          <Grid ColumnDefinitions="3*,1*,2*" Margin="8,0,8,8">
-            <TextBlock Grid.Column="0" Text="Name" FontWeight="SemiBold" />
-            <TextBlock Grid.Column="1" Text="Size" FontWeight="SemiBold" />
-            <TextBlock Grid.Column="2" Text="Date modified" FontWeight="SemiBold" />
+      <Border DockPanel.Dock="Left"
+              Width="250"
+              Classes="surface"
+              Padding="8"
+              ClipToBounds="True"
+              VerticalAlignment="Stretch"
+              IsVisible="{Binding IsNavigationPaneOpen}">
+        <TreeView Name="NavigationTreeView"
+                  ItemsSource="{Binding NavigationPane.RootItems}"
+                  SelectedItem="{Binding NavigationPane.SelectedItem}"
+                  ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <TreeView.ItemTemplate>
+              <TreeDataTemplate ItemsSource="{Binding Children}">
+                <Grid Background="Transparent" ToolTip.Tip="{Binding Converter={StaticResource NavigationItemToPathConverter}}"
+                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding IconGlyph}"
+                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"
+                             VerticalAlignment="Center"
+                             Margin="0,0,8,0" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding Name}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </TreeDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+      </Border>
+
+      <Border Classes="surface" Margin="8,0,0,0" Padding="8" HorizontalAlignment="Stretch">
+        <Grid RowDefinitions="Auto,Auto,*">
+          <!-- File actions row with search on right - responsive design -->
+          <Grid Margin="0,0,0,8" MinHeight="40">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            
+            <!-- Left side: Navigation and action buttons -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button Classes="topcmd" Content="&#x2190;" Command="{Binding SelectedTab.GoBackCommand}" />
+                <Button Classes="topcmd" Content="&#x2192;" Command="{Binding SelectedTab.GoForwardCommand}" />
+                <Button Classes="topcmd" Content="&#x2191;" Command="{Binding SelectedTab.GoUpCommand}" />
+                <Button Classes="topcmd" Content="&#x21BB;" Command="{Binding SelectedTab.RefreshCommand}" />
+              </StackPanel>
+              <Separator Width="1" Margin="8,0" />
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button Classes="topcmd" Content="New" Command="{Binding NewFolderCommand}" />
+                <Button Classes="topcmd" Content="Copy" Command="{Binding CopyCommand}" />
+                <Button Classes="topcmd" Content="Paste" Command="{Binding PasteCommand}" />
+                <Button Classes="topcmd" Content="Rename" Command="{Binding SelectedTab.ShowRenameDialogCommand}" />
+                <Button Classes="topcmd" Content="View" Command="{Binding TogglePreviewPaneCommand}" />
+              </StackPanel>
+            </StackPanel>
+            
+            <!-- Right side: Search controls -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+              <TextBox Classes="chromebox" Watermark="Search this folder" Text="{Binding SearchQuery}" MinWidth="200" />
+              <Button Classes="topcmd" Content="Search" Command="{Binding ExecuteSearchCommand}" />
+            </StackPanel>
           </Grid>
-          <ListBox Grid.Row="1"
+          <!-- Header row -->
+          <Grid Grid.Row="1" Margin="8,0,8,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" MinWidth="48" />
+              <ColumnDefinition Width="Auto" MinWidth="52" />
+              <ColumnDefinition Width="*" MinWidth="120" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Name" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="Date modified" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="Size" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
+          </Grid>
+          <ListBox Name="FileListBox"
+                   Grid.Row="2"
+                   Classes="filelist"
                    ItemsSource="{Binding SelectedTab.Items}"
                    SelectedItem="{Binding SelectedTab.SelectedItem}"
                    DoubleTapped="OnItemDoubleTapped">
-            <ListBox.ItemTemplate>
+                        <ListBox.ItemTemplate>
               <DataTemplate x:DataType="models:FileItem">
-                <Grid ColumnDefinitions="3*,1*,2*" Margin="8,2">
-                  <TextBlock Grid.Column="0" Text="{Binding Name}" />
-                  <TextBlock Grid.Column="1" Text="{Binding SizeDisplay}" />
-                  <TextBlock Grid.Column="2" Text="{Binding DateModified}" />
+                <Grid Margin="8,4">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="48" />
+                    <ColumnDefinition Width="Auto" MinWidth="52" />
+                    <ColumnDefinition Width="*" MinWidth="120" />
+                  </Grid.ColumnDefinitions>
+                  <!-- Icon + name: nested grid so the name can shrink and show ellipsis (StackPanel would not constrain width). -->
+                  <Grid Grid.Column="0" ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding IconGlyph}"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"
+                               VerticalAlignment="Center"
+                               Margin="0,0,8,0" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Name}"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Stretch"
+                               ToolTip.Tip="{Binding FullPath}" />
+                  </Grid>
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding DateModifiedDisplay}"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             TextWrapping="NoWrap" />
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding SizeDisplay}"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Center" />
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
         </Grid>
       </Border>
+    </DockPanel>
 
-      <Border Grid.Column="2" Classes="surface" Margin="8,0,0,0" Padding="10" IsVisible="{Binding IsPreviewPaneOpen}">
-        <StackPanel Spacing="8">
-          <TextBlock Text="Details" FontWeight="SemiBold" />
-          <TextBlock Text="{Binding SelectedTab.SelectedItem.Name}" FontWeight="Bold" />
-          <TextBlock Text="{Binding SelectedTab.SelectedItem.FullPath}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding SelectedTab.SelectedItem.TypeDisplay}" />
-          <TextBlock Text="{Binding SelectedTab.SelectedItem.SizeDisplay}" />
-          <TextBlock Text="{Binding SelectedTab.SelectedItem.DateModified}" />
-        </StackPanel>
-      </Border>
-    </Grid>
-
-    <Border DockPanel.Dock="Bottom" Classes="surface" Padding="8,6" Margin="0,8,0,0">
+    <Border Grid.Row="2" Classes="surface" Padding="8,6" Margin="0,8,0,0" HorizontalAlignment="Stretch">
       <Grid ColumnDefinitions="Auto,Auto,*">
         <TextBlock Text="{Binding SelectedTab.ItemCount, StringFormat={}{0} items}" />
         <TextBlock Grid.Column="1" Margin="16,0,0,0" Text="{Binding SelectedTab.SelectionSummary}" />
@@ -149,7 +271,7 @@
       </Grid>
     </Border>
 
-    <Border DockPanel.Dock="Bottom" Padding="6" IsVisible="{Binding IsOperationsPanelOpen}">
+    <Border Grid.Row="3" Padding="6" Margin="0,0,0,0" IsVisible="{Binding IsOperationsPanelOpen}" HorizontalAlignment="Stretch">
       <ItemsControl ItemsSource="{Binding ActiveOperations}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="models:FileOperation">
@@ -163,5 +285,5 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </Border>
-  </DockPanel>
+  </Grid>
 </Window>
