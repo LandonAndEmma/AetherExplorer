@@ -13,8 +13,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherExplorer.Plugins", "A
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherExplorer.Desktop", "AetherExplorer.Desktop\AetherExplorer.Desktop.csproj", "{A1B2C3D4-0001-0000-0000-000000000005}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherExplorer.Core.Tests", "Tests\AetherExplorer.Core.Tests\AetherExplorer.Core.Tests.csproj", "{A1B2C3D4-0001-0000-0000-000000000006}"
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU

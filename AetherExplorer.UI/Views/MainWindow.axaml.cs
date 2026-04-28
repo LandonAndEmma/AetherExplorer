@@ -1,77 +1,78 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Avalonia.Input;
-using Avalonia.Threading;
+using Avalonia.Interactivity;
 using AetherExplorer.Core.Models;
+using AetherExplorer.Core.Interfaces;
 using AetherExplorer.UI.ViewModels;
-
 namespace AetherExplorer.UI.Views;
-
 public partial class MainWindow : Window
 {
     public MainWindow()
     {
         InitializeComponent();
     }
-
     private void InitializeComponent()
     {
         AvaloniaXamlLoader.Load(this);
     }
-
     private async void OnItemDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel mw || mw.SelectedTab?.SelectedItem is not FileItem item)
             return;
         if (item.IsDirectory)
         {
-            // Check if we're in a virtual directory view
-            if (mw.SelectedTab.CurrentPath.StartsWith("virtual://", StringComparison.Ordinal))
+            await mw.SelectedTab.NavigateAsync(item.FullPath);
+        }
+    }
+    private void OnContextMenuOpened(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel mw)
+        {
+            UpdatePluginMenuItems(mw);
+        }
+    }
+    private void UpdatePluginMenuItems(MainWindowViewModel mw)
+    {
+        var fileListBox = this.FindControl<ListBox>("FileListBox");
+        if (fileListBox?.ContextMenu is not { } contextMenu)
+            return;
+        var pluginItems = contextMenu.Items.OfType<MenuItem>()
+            .Where(item => item.Tag is PluginContextAction)
+            .ToList();
+        foreach (var item in pluginItems)
+        {
+            contextMenu.Items.Remove(item);
+        }
+        if (mw.PluginContextActions.Count > 0)
+        {
+            foreach (var action in mw.PluginContextActions)
             {
-                // Navigate to the actual location using the main window's NavigateAsync
-                await mw.NavigateAsync(item.FullPath);
+                var menuItem = new MenuItem
+                {
+                    Header = action.Label,
+                    Tag = action
+                };
+                menuItem.Click += OnPluginActionClick;
+                contextMenu.Items.Add(menuItem);
             }
-            else
+        }
+    }
+    private async void OnPluginActionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem menuItem &&
+            menuItem.Tag is PluginContextAction action &&
+            DataContext is MainWindowViewModel mw)
+        {
+            try
             {
-                // Normal navigation
-                await mw.SelectedTab.NavigateAsync(item.FullPath);
+                var selection = new List<FileItem> { mw.SelectedTab?.SelectedItem! };
+                await action.ExecuteAsync(selection);
+                mw.SetStatus($"Executed plugin action: {action.Label}");
             }
-        }
-    }
-
-    protected override void OnDataContextChanged(EventArgs e)
-    {
-        base.OnDataContextChanged(e);
-
-        // Expand TreeView items after the visual tree is ready.
-        if (DataContext is MainWindowViewModel)
-        {
-            Dispatcher.UIThread.Post(ExpandTreeViewItems, DispatcherPriority.Background);
-        }
-    }
-
-    private void ExpandTreeViewItems()
-    {
-        // Find the TreeView and expand all items
-        var treeView = this.FindControl<TreeView>("NavigationTreeView");
-        if (treeView != null)
-        {
-            ExpandTreeViewItem(treeView);
-        }
-    }
-
-    private void ExpandTreeViewItem(ItemsControl itemsControl)
-    {
-        for (int i = 0; i < itemsControl.ItemCount; i++)
-        {
-            if (itemsControl.ContainerFromIndex(i) is TreeViewItem treeViewItem)
+            catch (Exception ex)
             {
-                treeViewItem.IsExpanded = true;
-
-
-                // Recursively expand child items
-                ExpandTreeViewItem(treeViewItem);
+                mw.SetStatus($"Failed to execute plugin action '{action.Label}': {ex.Message}");
             }
         }
     }

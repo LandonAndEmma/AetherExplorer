@@ -1,46 +1,69 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using AetherExplorer.Core.Interfaces;
 using AetherExplorer.Core.Models;
-
 namespace AetherExplorer.UI.ViewModels;
-
 public sealed partial class NavigationPaneViewModel : ObservableObject
 {
     private readonly IBookmarkService _bookmarks;
     private readonly IFileSystemProvider _fs;
+    private readonly IIconService _icons;
+    private readonly IThemeService _themeService;
     private readonly MainWindowViewModel _parent;
     private bool _isUserSelection = false;
-
     public ObservableCollection<NavigationItem> RootItems { get; } = [];
     [ObservableProperty] private NavigationItem? _selectedItem;
-
-    // Keep the old collections for compatibility but they won't be used in UI
     public ObservableCollection<BookmarkItem> QuickAccess { get; } = [];
     public ObservableCollection<NavigationDriveItem> Drives { get; } = [];
     [ObservableProperty] private BookmarkItem? _selectedBookmark;
     [ObservableProperty] private NavigationDriveItem? _selectedDrive;
-
-    public NavigationPaneViewModel(IBookmarkService bookmarks, IFileSystemProvider fs, MainWindowViewModel parent)
+    public NavigationPaneViewModel(IBookmarkService bookmarks, IFileSystemProvider fs, IIconService icons, IThemeService themeService, MainWindowViewModel parent)
     {
         _bookmarks = bookmarks;
         _fs = fs;
+        _icons = icons;
+        _themeService = themeService;
         _parent = parent;
-
-        _ = LoadAsync();
+        _themeService.ThemeChanged += OnThemeChanged;
+        _ = LoadDrivesAndBookmarksAsync();
     }
-
+    private void OnThemeChanged(object? sender, string theme)
+    {
+        RefreshAllIcons(RootItems);
+    }
+    private void RefreshAllIcons(IEnumerable<NavigationItem> items)
+    {
+        foreach (var item in items)
+        {
+            item.RefreshIcon();
+            if (item.Children.Count > 0)
+            {
+                RefreshAllIcons(item.Children);
+            }
+        }
+    }
+    public async Task LoadDrivesAndBookmarksAsync()
+    {
+        QuickAccess.Clear();
+        Drives.Clear();
+        var bms = await _bookmarks.LoadAsync();
+        foreach (var b in bms) QuickAccess.Add(b);
+        var drives = await _fs.GetDrivesAsync();
+        var physicalDrives = drives.Where(drive => IsPhysicalDrive(drive)).OrderBy(d => d.Name);
+        foreach (var d in physicalDrives)
+        {
+            var navDrive = ToNavigationDrive(d);
+            Drives.Add(navDrive);
+        }
+        BuildTreeStructure();
+    }
     partial void OnSelectedItemChanged(NavigationItem? value)
     {
         if (value != null)
         {
-            _isUserSelection = true; // Mark this as a user selection
-
-            // Clear old selection properties for compatibility
+            _isUserSelection = true;
             SelectedBookmark = null;
-            SelectedDrive = null;
-
-            // Navigate based on item type
             switch (value.Type)
             {
                 case NavigationItemType.Bookmark:
@@ -52,106 +75,106 @@ public sealed partial class NavigationPaneViewModel : ObservableObject
                     _ = _parent.NavigateAsync(value.Path);
                     break;
                 case NavigationItemType.Section:
-                    // Navigate to show section contents in main file viewer
-                    NavigateToSection(value);
+                    _ = NavigateToSectionAsync(value);
                     break;
             }
         }
     }
-
-    // Keep old selection handlers for compatibility but without navigation calls
     partial void OnSelectedBookmarkChanged(BookmarkItem? value)
     {
         if (value != null)
         {
             _isUserSelection = true;
             SelectedDrive = null;
-            // Navigation is now handled by OnSelectedItemChanged
         }
     }
-
     partial void OnSelectedDriveChanged(NavigationDriveItem? value)
     {
         if (value != null)
         {
             _isUserSelection = true;
             SelectedBookmark = null;
-            // Navigation is now handled by OnSelectedItemChanged
         }
     }
-
     public void UpdateSelectionForPath(string currentPath)
     {
         if (string.IsNullOrWhiteSpace(currentPath) || _isUserSelection)
             return;
-
         var normalizedPath = currentPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-        // Find matching navigation item in the tree
         NavigationItem? matchingItem = null;
-
         foreach (var rootItem in RootItems)
         {
             matchingItem = FindNavigationItem(rootItem, normalizedPath);
             if (matchingItem != null) break;
         }
-
         if (matchingItem != null)
         {
-            SelectedItem = matchingItem;
+            var exactMatch = matchingItem.Path?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) == normalizedPath;
+            var isVirtual = normalizedPath.StartsWith("virtual://");
+            if (exactMatch || isVirtual)
+            {
+                SelectedItem = matchingItem;
+            }
         }
         else
         {
-            // Clear all selections
             SelectedItem = null;
             SelectedBookmark = null;
             SelectedDrive = null;
         }
     }
-
     private NavigationItem? FindNavigationItem(NavigationItem item, string normalizedPath)
     {
-        // First, recursively check children for exact matches
         foreach (var child in item.Children)
         {
             var match = FindNavigationItem(child, normalizedPath);
             if (match != null) return match;
         }
-
-        // Check if this item matches exactly
         if (!string.IsNullOrEmpty(item.Path) &&
             string.Equals(item.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
                           normalizedPath, StringComparison.OrdinalIgnoreCase))
         {
             return item;
         }
-
-        // Only check "starts with" for drives if no exact match was found
         if (item.Type == NavigationItemType.Drive && !string.IsNullOrEmpty(item.Path) &&
             normalizedPath.StartsWith(item.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
                                    StringComparison.OrdinalIgnoreCase))
         {
             return item;
         }
-
         return null;
     }
-
     public void ClearUserSelectionFlag()
     {
         _isUserSelection = false;
     }
-
-    private void NavigateToSection(NavigationItem section)
+    public async Task NavigateToSectionAsync(NavigationItem section)
     {
         var virtualItems = new List<FileItem>();
-
         switch (section.Name)
         {
             case "Quick access":
-                // Create virtual items for Quick Access bookmarks
                 foreach (var bookmark in QuickAccess)
                 {
+                    var iconPath = await _icons.GetIconPathAsync(bookmark.Path, 48, preferSymbolic: false);
+                    
+                    // Calculate folder and file counts for the bookmark path
+                    long folderCount = 0;
+                    long fileCount = 0;
+                    try
+                    {
+                        if (Directory.Exists(bookmark.Path))
+                        {
+                            var dirInfo = new DirectoryInfo(bookmark.Path);
+                            folderCount = dirInfo.GetDirectories().Length;
+                            fileCount = dirInfo.GetFiles().Length;
+                        }
+                    }
+                    catch
+                    {
+                        // If we can't access the path, keep counts as 0
+                    }
+                    
                     var item = new FileItem
                     {
                         Name = bookmark.Label,
@@ -159,22 +182,41 @@ public sealed partial class NavigationPaneViewModel : ObservableObject
                         IsDirectory = true,
                         IsHidden = false,
                         IsSymLink = false,
-                        Size = 0,
+                        Size = ((long)(uint)folderCount << 32) | (uint)fileCount,
                         DateCreated = DateTime.Now,
                         DateModified = DateTime.Now,
                         DateAccessed = DateTime.Now,
                         Owner = string.Empty,
                         Permissions = string.Empty,
-                        IconKey = "\uE8B7" // Folder icon
+                        IconKey = "\uE8B7",
+                        IconPath = iconPath
                     };
                     virtualItems.Add(item);
                 }
                 break;
-
             case "This PC":
-                // Create virtual items for drives
-                foreach (var drive in Drives)
+                var sortedDrives = Drives.OrderBy(d => d.DisplayName).ToList();
+                foreach (var drive in sortedDrives)
                 {
+                    var iconPath = await _icons.GetIconPathAsync(drive.RootPath, 48, preferSymbolic: false);
+                    
+                    // Calculate folder and file counts for the drive root
+                    long folderCount = 0;
+                    long fileCount = 0;
+                    try
+                    {
+                        if (Directory.Exists(drive.RootPath))
+                        {
+                            var dirInfo = new DirectoryInfo(drive.RootPath);
+                            folderCount = dirInfo.GetDirectories().Length;
+                            fileCount = dirInfo.GetFiles().Length;
+                        }
+                    }
+                    catch
+                    {
+                        // If we can't access the drive, keep counts as 0
+                    }
+                    
                     var item = new FileItem
                     {
                         Name = drive.DisplayName,
@@ -182,131 +224,144 @@ public sealed partial class NavigationPaneViewModel : ObservableObject
                         IsDirectory = true,
                         IsHidden = false,
                         IsSymLink = false,
-                        Size = 0,
+                        Size = ((long)(uint)folderCount << 32) | (uint)fileCount,
                         DateCreated = DateTime.Now,
                         DateModified = DateTime.Now,
                         DateAccessed = DateTime.Now,
                         Owner = string.Empty,
                         Permissions = string.Empty,
-                        IconKey = "\uE8C4" // Drive icon
+                        IconKey = "\uE8C4",
+                        IconPath = iconPath
                     };
                     virtualItems.Add(item);
                 }
                 break;
         }
-
-        // Navigate to virtual directory
-        _ = NavigateToVirtualDirectory(section.Name, virtualItems);
+        await NavigateToVirtualDirectoryAsync(section.Name, virtualItems);
     }
-
-    private Task NavigateToVirtualDirectory(string sectionName, List<FileItem> items)
+    private async Task NavigateToVirtualDirectoryAsync(string sectionName, List<FileItem> items)
     {
-        // Create a temporary virtual path for the section
         var virtualPath = $"virtual://{sectionName}";
-
-        // We need to use a special navigation method that can handle virtual items
-        // For now, we'll create a custom navigation approach
         if (_parent.SelectedTab is not null)
         {
-            // Clear current items and add virtual items
             _parent.SelectedTab.Items.Clear();
             foreach (var item in items)
             {
                 _parent.SelectedTab.Items.Add(item);
             }
-
-            // Update the tab header and current path
             _parent.SelectedTab.CurrentPath = virtualPath;
             _parent.SelectedTab.Header = sectionName;
             _parent.SelectedTab.ItemCount = items.Count;
             _parent.SelectedTab.UpdateSelectionSummary();
         }
-
-        return Task.CompletedTask;
+        await Task.CompletedTask;
     }
-
-    private async Task LoadAsync()
+    private async Task BuildTreeStructureAsync()
     {
-        // Load bookmarks
-        var bms = await _bookmarks.LoadAsync();
-        foreach (var b in bms) QuickAccess.Add(b);
-
-        // Load drives
-        var drives = await _fs.GetDrivesAsync();
-        foreach (var d in drives) Drives.Add(ToNavigationDrive(d));
-
-        // Build tree structure
-        BuildTreeStructure();
-    }
-
-    private void BuildTreeStructure()
-    {
+        var quickExpanded = RootItems.FirstOrDefault(x =>
+            x.Type == NavigationItemType.Section &&
+            string.Equals(x.Name, "Quick access", StringComparison.OrdinalIgnoreCase))?.IsExpanded ?? true;
+        var thisPcExpanded = RootItems.FirstOrDefault(x =>
+            x.Type == NavigationItemType.Section &&
+            string.Equals(x.Name, "This PC", StringComparison.OrdinalIgnoreCase))?.IsExpanded ?? true;
         RootItems.Clear();
-
-        // Create Quick Access section
         var quickAccessSection = NavigationItem.CreateSection("Quick access", "\uE70D");
+        quickAccessSection.IsExpanded = quickExpanded;
+        quickAccessSection.IconPath = null;
         foreach (var bookmark in QuickAccess)
         {
-            quickAccessSection.Children.Add(NavigationItem.CreateBookmark(bookmark));
+            var bookmarkItem = NavigationItem.CreateBookmark(bookmark);
+            bookmarkItem.IconPath = await _icons.GetIconPathAsync(bookmark.Path, 16, preferSymbolic: true);
+            quickAccessSection.Children.Add(bookmarkItem);
         }
         RootItems.Add(quickAccessSection);
-
-        // Create This PC section
         var thisPcSection = NavigationItem.CreateSection("This PC", "\uE70D");
+        thisPcSection.IsExpanded = thisPcExpanded;
+        thisPcSection.IconPath = null;
         foreach (var drive in Drives)
         {
-            thisPcSection.Children.Add(NavigationItem.CreateDrive(drive));
+            var driveItem = new NavigationItem(drive.DisplayName, drive.RootPath, NavigationItemType.Drive, "\uE8C4");
+            driveItem.IconPath = await _icons.GetIconPathAsync(drive.RootPath, 16, preferSymbolic: true);
+            thisPcSection.Children.Add(driveItem);
         }
         RootItems.Add(thisPcSection);
     }
-
+    private void BuildTreeStructure()
+    {
+#pragma warning disable CS4014
+        _ = BuildTreeStructureAsync();
+#pragma warning restore CS4014
+    }
     private static NavigationDriveItem ToNavigationDrive(DriveInfo d)
     {
-        var root = d.RootDirectory.FullName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var isWindows = OperatingSystem.IsWindows();
-
-        string display;
-        if (isWindows)
+        string sizeDisplay;
+        try
         {
-            // Windows: Show as "VolumeLabel (C:)" or just "C:"
-            var letter = string.IsNullOrEmpty(root) ? d.Name.TrimEnd('\\', '/') : root;
-            if (!letter.EndsWith(':'))
-            {
-                letter += ":";
-            }
-
-            display = string.IsNullOrWhiteSpace(d.VolumeLabel)
-                ? letter
-                : $"{d.VolumeLabel} ({letter})";
+            sizeDisplay = FormatDriveSize(d.TotalSize);
         }
-        else
+        catch
         {
-            // Linux/Unix: Show as "2.0 TB Volume" or "3.9 GB Volume" etc.
-            string sizeDisplay;
-            try
-            {
-                sizeDisplay = FormatDriveSize(d.TotalSize);
-            }
-            catch
-            {
-                sizeDisplay = "Unknown";
-            }
-
-            display = $"{sizeDisplay} Volume";
+            sizeDisplay = "Unknown";
         }
-
+        var display = $"{sizeDisplay} Volume";
         return new NavigationDriveItem(display, d.RootDirectory.FullName);
     }
-
+    private static bool IsPhysicalDrive(System.IO.DriveInfo drive)
+    {
+        try
+        {
+            // On Linux, filter out system/virtual mount points
+            if (Environment.OSVersion.Platform == PlatformID.Unix)
+            {
+                var mountPoint = drive.Name;
+                
+                // Exclude system mount points that Windows wouldn't show
+                var excludedMounts = new[]
+                {
+                    "/proc", "/sys", "/dev", "/run", "/tmp",
+                    "/boot/efi", "/dev/hugepages", "/dev/mqueue", 
+                    "/dev/pts", "/dev/shm", "/proc/sys/fs/binfmt_misc",
+                    "/run/credentials", "/run/user", "/run/lock",
+                    "/sys/firmware/efi/efivars", "/sys/fs/bpf",
+                    "/sys/fs/cgroup", "/sys/fs/fuse/connections",
+                    "/sys/fs/pstore", "/sys/kernel/config",
+                    "/sys/kernel/debug", "/sys/kernel/security",
+                    "/sys/kernel/tracing", "/run/user/1000/gvfs"
+                };
+                
+                // Check if mount point starts with any excluded paths
+                foreach (var excluded in excludedMounts)
+                {
+                    if (mountPoint.StartsWith(excluded))
+                        return false;
+                }
+                
+                // Only include actual physical drives or their main partitions
+                // Include root filesystem and other real storage
+                return drive.DriveType == DriveType.Fixed || 
+                       drive.DriveType == DriveType.Removable ||
+                       drive.DriveType == DriveType.Network;
+            }
+            
+            // On Windows, include most drive types except RAM disks
+            return drive.DriveType != DriveType.Ram;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+    
     private static string FormatDriveSize(long bytes)
     {
         return bytes switch
         {
             < 1_024 => $"{bytes} B",
             < 1_048_576 => $"{bytes / 1_024.0:F1} KB",
-            < 1_073_741_824 => $"{bytes / 1_048_576.0:F1} MB",
+            < 1_073_741_824 => $"{bytes / 1_073_741_824.0:F1} GB",
             < 1_099_511_627_776L => $"{bytes / 1_073_741_824.0:F1} GB",
             _ => $"{bytes / 1_099_511_627_776.0:F1} TB"
         };
     }
 }
+

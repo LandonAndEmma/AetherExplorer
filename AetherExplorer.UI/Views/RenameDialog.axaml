@@ -1,91 +1,88 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:AetherExplorer.UI.ViewModels"
+        xmlns:vm="clr-namespace:AetherExplorer.UI.ViewModels"
         x:Class="AetherExplorer.UI.Views.RenameDialog"
         x:DataType="vm:RenameDialogViewModel"
-        Title="Rename"
-        Width="400"
-        Height="160"
-        MinWidth="350"
-        MinHeight="140"
-        MaxWidth="500"
-        MaxHeight="200"
-        CanResize="false"
+        Title="{Binding Title}"
+        Width="450"
+        Height="180"
         WindowStartupLocation="CenterOwner"
+        CanResize="False"
+        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
         ShowInTaskbar="false"
-        Background="#2B2B2B"
+        Topmost="True"
         FontFamily="Segoe UI">
-
   <Window.Styles>
     <Style Selector="Window">
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="#3C3C3C" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderBrush}" />
     </Style>
-    
     <Style Selector="TextBox.rename-input">
-      <Setter Property="Background" Value="#1E1E1E" />
-      <Setter Property="BorderBrush" Value="#3C3C3C" />
+      <Setter Property="Background" Value="{DynamicResource TextControlBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextControlForeground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TextControlBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Foreground" Value="#EAEAEA" />
       <Setter Property="Padding" Value="12,8" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="FontFamily" Value="Segoe UI" />
     </Style>
-    
+    <Style Selector="TextBox.rename-input /template/ Border">
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
     <Style Selector="Button.check-button">
-      <Setter Property="Background" Value="#28A745" />
-      <Setter Property="BorderBrush" Value="#1E7E34" />
+      <Setter Property="Background" Value="#4CAF50" />
+      <Setter Property="BorderBrush" Value="#388E3C" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Foreground" Value="White" />
-      <Setter Property="Width" Value="32" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol" />
-      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="18" />
       <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
-    
     <Style Selector="Button.check-button:pointerover">
-      <Setter Property="Background" Value="#218838" />
-      <Setter Property="BorderBrush" Value="#1E7E34" />
+      <Setter Property="Background" Value="#66BB6A" />
+      <Setter Property="BorderBrush" Value="#4CAF50" />
     </Style>
-    
     <Style Selector="Button.check-button:pressed">
-      <Setter Property="Background" Value="#1E7E34" />
-      <Setter Property="BorderBrush" Value="#155724" />
+      <Setter Property="Background" Value="#388E3C" />
+      <Setter Property="BorderBrush" Value="#2E7D32" />
     </Style>
-    
     <Style Selector="TextBlock.label">
-      <Setter Property="Foreground" Value="#EAEAEA" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="FontFamily" Value="Segoe UI" />
     </Style>
   </Window.Styles>
-
   <Grid Margin="24" RowDefinitions="Auto,*,Auto">
-    <!-- Title -->
-    <TextBlock Grid.Row="0" 
-               Text="Rename Item" 
+    <TextBlock Grid.Row="0"
+               Text="Rename Item"
                Classes="label"
                FontWeight="SemiBold"
                Margin="0,0,0,16" />
-    
-    <!-- Input area with check button -->
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
       <TextBox Grid.Column="0"
                Classes="rename-input"
                Text="{Binding NewName}"
                Watermark="Enter new name..."
-               Name="RenameTextBox" />
-      
+               Name="RenameTextBox"
+               FontSize="16"
+               Padding="10" />
       <Button Grid.Column="1"
               Classes="check-button"
-              Content="&#xE8FB;"
               Margin="8,0,0,0"
-              Command="{Binding RenameCommand}" />
+              Command="{Binding RenameCommand}">
+        <Viewbox Width="16" Height="16" Stretch="Uniform">
+          <Path Fill="Transparent"
+                Data="M2,8 L7,13 L14,4"
+                Stroke="White"
+                StrokeThickness="2.5"
+                StrokeLineCap="Round"
+                StrokeJoin="Round" />
+        </Viewbox>
+      </Button>
     </Grid>
-    
-    <!-- Status message (hidden by default) -->
     <TextBlock Grid.Row="2"
                Text="{Binding StatusMessage}"
                Classes="label"

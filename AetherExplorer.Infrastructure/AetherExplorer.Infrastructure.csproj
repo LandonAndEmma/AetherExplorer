@@ -10,9 +10,7 @@
     <ProjectReference Include="..\AetherExplorer.Core\AetherExplorer.Core.csproj" />
     <PackageReference Include="McMaster.NETCore.Plugins" Version="1.4.0" />
     <PackageReference Include="SharpZipLib" Version="1.4.2" />
-    <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
-    <PackageReference Include="Serilog.Extensions.Hosting" Version="8.0.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="9.0.4" />
     <PackageReference Include="System.Reactive" Version="6.0.1" />
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
   </ItemGroup>

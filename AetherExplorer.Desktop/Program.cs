@@ -8,11 +8,10 @@ using AetherExplorer.Infrastructure;
 using AetherExplorer.Infrastructure.FileSystem;
 using AetherExplorer.Infrastructure.Search;
 using AetherExplorer.Infrastructure.Thumbnails;
+using AetherExplorer.Infrastructure.Icons;
 using AetherExplorer.UI;
 using AetherExplorer.UI.ViewModels;
-
 namespace AetherExplorer.Desktop;
-
 internal class Program
 {
     [STAThread]
@@ -23,16 +22,13 @@ internal class Program
         var plugins = host.Services.GetRequiredService<IPluginService>();
         var pluginDir = Path.Combine(AppContext.BaseDirectory, "Plugins");
         plugins.LoadPluginsAsync(pluginDir).GetAwaiter().GetResult();
-
         AppBuilder.Configure(() => new App(host.Services))
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace()
             .StartWithClassicDesktopLifetime(args);
-
         host.StopAsync().Wait();
     }
-
     private static IHost BuildHost(string[] args) =>
         Host.CreateDefaultBuilder(args)
             .UseSerilog((ctx, lc) => lc
@@ -40,19 +36,16 @@ internal class Program
                 .MinimumLevel.Information())
             .ConfigureServices(s =>
             {
-                // Core services
                 s.AddSingleton<IFileSystemProvider, LocalFileSystemProvider>();
                 s.AddSingleton<ISearchService, SearchService>();
                 s.AddSingleton<IThumbnailService, ThumbnailService>();
+                s.AddSingleton<IIconService, FreedesktopIconService>();
                 s.AddSingleton<IClipboardService, ClipboardService>();
                 s.AddSingleton<IBookmarkService, BookmarkService>();
                 s.AddSingleton<IRecentFilesService, RecentFilesService>();
                 s.AddSingleton<ISettingsService, JsonSettingsService>();
-                s.AddSingleton<IThemeService, ThemeService>();
-                s.AddSingleton<IUpdateService, UpdateService>();
+                s.AddSingleton<IThemeService, AetherExplorer.UI.Services.ThemeService>();
                 s.AddSingleton<IPluginService, PluginService>();
-
-                // ViewModels
                 s.AddSingleton<MainWindowViewModel>();
             })
             .Build();
